@@ -1,0 +1,41 @@
+# Dependências
+node_modules/
+bower_components/
+venv/
+.venv/
+env/
+
+# Build e Outputs
+dist/
+build/
+out/
+.next/
+
+# Logs e Cobertura
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+coverage/
+.nyc_output/
+
+# IDE e Configurações (opcional, se não quiser que a IA veja configurações)
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Arquivos de Sistema
+.DS_Store
+Thumbs.db
+
+# Banco de Dados e Segredos
+*.db
+*.sqlite
+.env
+.env.local
+.env.*.local
+*.pem

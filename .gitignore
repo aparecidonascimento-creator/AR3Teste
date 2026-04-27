@@ -1,10 +1,38 @@
+# Python / Backend
 __pycache__/
 *.py[cod]
-*$py.class
-.env
-.venv
-env/
+*.pyo
+*.egg-info/
+dist/
+build/
+.venv/
 venv/
-log/
-tmp_ag_*
+env/
+*.db
+*.log
+.env
 chaves.txt
+tmp_ag_*
+
+# Projeto Específico
+log/
+docs/guia-*
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Claude / Gemini / AI
+.claude/
+.agents/
+
+# OS
+.DS_Store
+Thumbs.db
