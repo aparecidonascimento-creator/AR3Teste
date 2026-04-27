@@ -1,0 +1,13 @@
+# Hemera API Extractor 🚀
+
+Este é o extrator de dados da API Hemera/Zheus.
+
+> [!IMPORTANT]
+> A documentação técnica completa foi movida para o diretório `docs/` para manter a raiz do projeto organizada, conforme as diretrizes do [Guia Inicial](file:///C:/Projetos/comandos-iniciais/guia-inicial.md).
+
+## 📄 Documentação
+- [README Principal](file:///C:/Projetos/hemera-api/docs/README.md)
+- [Guia de Documentação Técnica](file:///C:/Projetos/comandos-iniciais/guia-documentacao-tecnica.md)
+
+---
+✅ *Estrutura organizada conforme o padrão de Arquitetura Enxuta.*

@@ -81,6 +81,7 @@ class HemeraExtractor:
 
             # 2. Polling
             report_url = None
+            is_empty = False
             max_attempts = 30 # 30 * 10s = 300s (5 min)
             for attempt in range(max_attempts):
                 status_info = client.get_report_status(cnpj, tipo_relatorio, report_id)
@@ -98,7 +99,22 @@ class HemeraExtractor:
                 log.info(f"Status Relatório {report_id}: {status}")
 
                 if status == "Concluido":
+                    # Tenta obter da raiz ou da primeira página da lista 'paginas'
                     report_url = status_info.get("urlRelatorio")
+                    
+                    if not report_url and "paginas" in status_info and len(status_info["paginas"]) > 0:
+                        report_url = status_info["paginas"][0].get("urlRelatorio")
+                    
+                    if not report_url:
+                        # Fallback para outras chaves
+                        for url_key in ['url', 'link', 'downloadUrl']:
+                            if status_info.get(url_key):
+                                report_url = status_info.get(url_key)
+                                break
+                    break
+                elif status == "Vazio":
+                    log.warning(f"O relatório {report_id} retornou status 'Vazio' (sem dados para este fundo/data).")
+                    is_empty = True
                     break
                 elif status == "Erro":
                     log.error(f"Ocorreu um erro na geração do relatório {report_id}")
@@ -106,6 +122,9 @@ class HemeraExtractor:
                 
                 time.sleep(10)
             
+            if is_empty:
+                continue
+
             if not report_url:
                 log.error(f"Relatório {report_id} não ficou pronto no tempo esperado ou falhou.")
                 continue

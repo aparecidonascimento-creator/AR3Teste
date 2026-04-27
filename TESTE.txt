@@ -1,0 +1,2 @@
+Este é um teste de abertura de arquivo TXT.
+Se você conseguir ler isto, o problema é específico do renderizador de Markdown (.md).

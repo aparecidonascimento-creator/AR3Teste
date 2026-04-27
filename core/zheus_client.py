@@ -149,20 +149,32 @@ class ZheusClient:
         """
         Baixa e descompacta o relatório se necessário.
         """
+        if not self.token:
+            self.authenticate()
+
+        headers = {
+            "Authorization": f"Bearer {self.token}",
+            "Accept": "application/json"
+        }
+        
         try:
-            log.info(f"Baixando relatório da URL: {url[:50]}...")
-            response = requests.get(url, timeout=120)
+            log.info(f"Baixando relatório (Token: {self.token[:10]}...) da URL: {url[:60]}...")
+            response = requests.get(url, headers=headers, stream=True, timeout=120)
             response.raise_for_status()
             
-            content = response.content
+            # O arquivo costuma vir comprimido em zstd (.zst)
+            # Vamos ler o stream para economizar memória se o arquivo for grande
+            raw_data = response.content
             
-            # Se o arquivo for .zst, descompacta
-            if url.lower().endswith(".zst") or content[:4] == b'\x28\xb5\x2f\xfd':
+            # Verifica se é Zstandard (pelo número mágico ou extensão)
+            if url.lower().endswith(".zst") or raw_data[:4] == b'\x28\xb5\x2f\xfd':
                 log.info("Descompactando conteúdo Zstandard...")
                 dctx = zstd.ZstdDecompressor()
-                content = dctx.decompress(content)
+                raw_data = dctx.decompress(raw_data)
             
-            return json.loads(content)
+            return json.loads(raw_data)
         except Exception as e:
+            if hasattr(e, 'response') and e.response is not None:
+                log.error(f"Erro na resposta do download ({e.response.status_code}): {e.response.text}")
             log.error(f"Erro ao baixar/processar arquivo do relatório: {e}")
             return None

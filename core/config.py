@@ -1,5 +1,6 @@
 import os
 import json
+import urllib.parse
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -22,4 +23,5 @@ class Config:
 
     @staticmethod
     def get_db_url():
-        return f"postgresql+psycopg2://{Config.DB_USER}:{Config.DB_PASS}@{Config.DB_HOST}:{Config.DB_PORT}/{Config.DB_NAME}"
+        password = urllib.parse.quote_plus(Config.DB_PASS)
+        return f"postgresql+psycopg2://{Config.DB_USER}:{password}@{Config.DB_HOST}:{Config.DB_PORT}/{Config.DB_NAME}"
