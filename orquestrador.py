@@ -24,7 +24,7 @@ log = logging.getLogger(__name__)
 def run():
     parser = argparse.ArgumentParser(description="Orquestrador Hemera API")
     parser.add_argument("data", nargs="?", help="Data de referência (YYYY-MM-DD)")
-    parser.add_argument("--tipo", choices=["estoque", "posicao", "movimento", "cadastro"], default="estoque", help="Tipo de relatório a extrair")
+    parser.add_argument("--tipo", choices=["estoque", "posicao", "movimento", "cadastro"], default="posicao", help="Tipo de relatório a extrair")
     parser.add_argument("--data_fim", help="Data fim para relatórios de período (opcional)")
     
     args = parser.parse_args()
@@ -49,9 +49,10 @@ def run():
                 data_ref = datetime.now().strftime("%Y-%m-%d")
                 log.warning(f"Não foi possível obter data da dim_data. Usando hoje: {data_ref}")
 
-        if args.tipo == "estoque":
-            extractor.process_all_funds(data_posicao=data_ref)
-        elif args.tipo == "posicao":
+        if args.tipo in ["estoque", "posicao"]:
+            # O termo correto na Hemera é Posição (Relatório 1)
+            if args.tipo == "estoque":
+                log.info("Mapeando solicitação de 'estoque' para 'posicao' (Hemera Report ID 1)")
             extractor.process_posicao(data_posicao=data_ref)
         elif args.tipo == "movimento":
             # Para movimento, se não houver data_fim, usa o range do início do mês até data_ref

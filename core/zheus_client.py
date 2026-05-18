@@ -5,6 +5,7 @@ import time
 import zstandard as zstd
 import json
 import io
+from core.database import Database
 
 log = logging.getLogger(__name__)
 
@@ -15,6 +16,7 @@ class ZheusClient:
         self.handshake = handshake
         self.secret = secret
         self.token = None
+        self.db = Database()
 
     def _get_auth_header(self):
         auth_str = f"{self.handshake}:{self.secret}"
@@ -30,46 +32,36 @@ class ZheusClient:
         }
         data = {"grant_type": "client_credentials"}
 
+        t0 = time.time()
+        status_code = None
+        success = False
+        err_msg = None
+
         try:
             log.info(f"Autenticando na Zheus (Handshake: {self.handshake[:5]}...)")
             response = requests.post(url, headers=headers, data=data, timeout=30)
+            status_code = response.status_code
             response.raise_for_status()
             self.token = response.json().get("access_token")
+            success = True
             return self.token
         except Exception as e:
+            status_code = getattr(e.response, 'status_code', None) if hasattr(e, 'response') else None
+            err_msg = str(e)
             log.error(f"Erro na autenticação Zheus: {e}")
             return None
+        finally:
+            duration_ms = int((time.time() - t0) * 1000)
+            self.db.log_api(
+                endpoint="/autorizacao/token",
+                http_method="POST",
+                http_status=status_code,
+                step_name="autenticacao",
+                success=success,
+                error_message=err_msg,
+                duration_ms=duration_ms
+            )
 
-    def get_estoque(self, cnpj, data_posicao):
-        """
-        Busca os dados de estoque (posição atual).
-        """
-        if not self.token:
-            if not self.authenticate():
-                return None
-
-        endpoint = "/v1/investimento/estoque" 
-        url = f"{self.base_url}{endpoint}"
-        
-        headers = {
-            "Authorization": f"Bearer {self.token}",
-            "Accept": "application/json"
-        }
-        
-        # Parâmetros conforme Swagger
-        params = {
-            "cnpjFundo": cnpj.replace(".", "").replace("/", "").replace("-", ""),
-            "dataBase": data_posicao # Formato YYYY-MM-DD
-        }
-
-        try:
-            log.info(f"Buscando estoque CNPJ {cnpj} na data {data_posicao}")
-            response = requests.get(url, headers=headers, params=params, timeout=60)
-            response.raise_for_status()
-            return response.json()
-        except Exception as e:
-            log.error(f"Erro ao buscar estoque: {e}")
-            return None
 
     def request_report(self, cnpj, tipo_relatorio, data_ini, data_fim=None):
         """
@@ -88,34 +80,74 @@ class ZheusClient:
             "Content-Type": "application/json"
         }
 
-        # Conforme documentação: tipoRangeData 1=Diário, 2=Período
-        tipo_range = 1 if not data_fim or data_ini == data_fim else 2
+        # Mapeamento para Strings conforme documentação
+        map_tipos = {
+            "1": "Posicao",
+            "posicao": "Posicao",
+            "2": "Movimento",
+            "movimento": "Movimento",
+            "3": "Cadastro",
+            "cadastro": "Cadastro",
+            "estoque": "Posicao"
+        }
+        
+        tipo_str = map_tipos.get(str(tipo_relatorio).lower(), str(tipo_relatorio))
+        tipo_range_str = "Diario" if not data_fim or data_ini == data_fim else "Periodo"
         
         # Parâmetros de Query String
         params = {
-            "tipoRelatorio": tipo_relatorio,
-            "tipoRangeData": tipo_range
+            "tipoRelatorio": tipo_str,
+            "tipoRangeData": tipo_range_str,
+            "reprocessar": "true"
         }
         
         # Corpo da Requisição (JSON)
         body = {}
-        if tipo_range == 1:
+        if tipo_range_str == "Diario":
             body["dataPadrao"] = data_ini
         else:
             body["dataInicio"] = data_ini
             if data_fim:
                 body["dataFim"] = data_fim
 
+        t0 = time.time()
+        status_code = None
+        success = False
+        err_msg = None
+        report_id = None
+
         try:
-            log.info(f"Solicitando relatório {tipo_relatorio} para {cnpj} (Range: {tipo_range}, Data: {data_ini})")
+            log.info(f"Solicitando relatório {tipo_str} para {cnpj} (Range: {tipo_range_str}, Data: {data_ini})")
             response = requests.post(url, headers=headers, params=params, json=body, timeout=30)
+            status_code = response.status_code
             response.raise_for_status()
-            return response.json().get("id")
+            report_id = response.json().get("id")
+            success = True
+            return report_id
         except Exception as e:
+            status_code = getattr(e.response, 'status_code', None) if hasattr(e, 'response') else None
             if hasattr(e, 'response') and e.response is not None:
                 log.error(f"Erro na resposta da API ({e.response.status_code}): {e.response.text}")
+                err_msg = f"{e}: {e.response.text[:200]}"
+            else:
+                err_msg = str(e)
             log.error(f"Erro ao solicitar relatório: {e}")
             return None
+        finally:
+            duration_ms = int((time.time() - t0) * 1000)
+            self.db.log_api(
+                endpoint=f"/relatorios/{cnpj_clean}/fundo",
+                http_method="POST",
+                http_status=status_code,
+                step_name="solicitacao",
+                cnpj=cnpj,
+                date_from=data_ini,
+                date_to=data_fim,
+                report_id=report_id,
+                success=success,
+                error_message=err_msg,
+                duration_ms=duration_ms
+            )
 
     def get_report_status(self, cnpj, tipo_relatorio, report_id):
         """
@@ -124,6 +156,18 @@ class ZheusClient:
         if not self.token:
             if not self.authenticate():
                 return None
+
+        # Mapeamento para Strings conforme documentação
+        map_tipos = {
+            "1": "Posicao",
+            "posicao": "Posicao",
+            "2": "Movimento",
+            "movimento": "Movimento",
+            "3": "Cadastro",
+            "cadastro": "Cadastro",
+            "estoque": "Posicao"
+        }
+        tipo_str = map_tipos.get(str(tipo_relatorio).lower(), str(tipo_relatorio))
 
         cnpj_clean = cnpj.replace(".", "").replace("/", "").replace("-", "")
         url = f"{self.reports_base_url}/relatorios/{cnpj_clean}/fundo"
@@ -134,16 +178,57 @@ class ZheusClient:
         }
         params = {
             "id": report_id,
-            "tipoRelatorio": tipo_relatorio
+            "tipoRelatorio": tipo_str
         }
+
+        t0 = time.time()
+        status_code = None
+        success = False
+        err_msg = None
+        res_data = None
 
         try:
             response = requests.get(url, headers=headers, params=params, timeout=30)
+            status_code = response.status_code
             response.raise_for_status()
-            return response.json() # Retorna dict com 'status' e 'urlRelatorio'
+            res_data = response.json()
+            success = True
+            return res_data
         except Exception as e:
+            status_code = getattr(e.response, 'status_code', None) if hasattr(e, 'response') else None
+            err_msg = str(e)
             log.error(f"Erro ao consultar status do relatório: {e}")
             return None
+        finally:
+            duration_ms = int((time.time() - t0) * 1000)
+            
+            # Para evitar sobrecarga na tabela de logs de polling desnecessário,
+            # vamos logar apenas se a chamada falhar, se o status for concluído, ou se for o primeiro/último.
+            # Contudo, para ser completo, logamos a consulta.
+            # Buscamos o status textual no JSON retornado
+            api_status_desc = None
+            if isinstance(res_data, list) and len(res_data) > 0:
+                api_status_desc = res_data[0].get("status")
+            elif isinstance(res_data, dict):
+                api_status_desc = res_data.get("status")
+            
+            # Logamos apenas se terminou (Concluido/Vazio/Erro) ou se deu falha de rede, 
+            # para não explodir logs com status='Criado' intermediários a cada 10 segundos.
+            # Se desejar TUDO, basta remover a condição abaixo.
+            should_log = not success or api_status_desc in ["Concluido", "Vazio", "Erro"]
+            
+            if should_log:
+                self.db.log_api(
+                    endpoint=f"/relatorios/{cnpj_clean}/fundo?id={report_id}",
+                    http_method="GET",
+                    http_status=status_code,
+                    step_name=f"polling_{str(api_status_desc).lower()}" if api_status_desc else "polling_error",
+                    cnpj=cnpj,
+                    report_id=report_id,
+                    success=success,
+                    error_message=err_msg,
+                    duration_ms=duration_ms
+                )
 
     def download_report(self, url):
         """
@@ -157,9 +242,16 @@ class ZheusClient:
             "Accept": "application/json"
         }
         
+        t0 = time.time()
+        status_code = None
+        success = False
+        err_msg = None
+        result_data = None
+
         try:
             log.info(f"Baixando relatório (Token: {self.token[:10]}...) da URL: {url[:60]}...")
             response = requests.get(url, headers=headers, stream=True, timeout=120)
+            status_code = response.status_code
             response.raise_for_status()
             
             # O arquivo costuma vir comprimido em zstd (.zst)
@@ -172,9 +264,34 @@ class ZheusClient:
                 dctx = zstd.ZstdDecompressor()
                 raw_data = dctx.decompress(raw_data)
             
-            return json.loads(raw_data)
+            result_data = json.loads(raw_data)
+            success = True
+            return result_data
         except Exception as e:
+            status_code = getattr(e.response, 'status_code', None) if hasattr(e, 'response') else None
             if hasattr(e, 'response') and e.response is not None:
                 log.error(f"Erro na resposta do download ({e.response.status_code}): {e.response.text}")
+                err_msg = f"{e}: {e.response.text[:200]}"
+            else:
+                err_msg = str(e)
             log.error(f"Erro ao baixar/processar arquivo do relatório: {e}")
             return None
+        finally:
+            duration_ms = int((time.time() - t0) * 1000)
+            
+            # Extrai ID do relatório da URL se possível para associar no log
+            # URL format: .../download/{report_id}/1
+            import re
+            report_id_match = re.search(r'/download/([a-fA-F0-9\-]{36})', url)
+            rep_id = report_id_match.group(1) if report_id_match else None
+
+            self.db.log_api(
+                endpoint=url[:255],
+                http_method="GET",
+                http_status=status_code,
+                step_name="download",
+                report_id=rep_id,
+                success=success,
+                error_message=err_msg,
+                duration_ms=duration_ms
+            )

@@ -1,6 +1,7 @@
 import logging
 import sqlalchemy
 from sqlalchemy import create_engine, text
+from datetime import datetime
 from core.config import Config
 
 log = logging.getLogger(__name__)
@@ -49,3 +50,42 @@ class Database:
         except Exception as e:
             log.error(f"Erro ao buscar dia útil anterior: {e}")
             return None
+
+    def log_api(self, endpoint, http_method, http_status, step_name=None,
+                cnpj=None, date_from=None, date_to=None, report_id=None,
+                records_returned=0, records_in_destination=None, destination_table=None,
+                success=True, error_message=None, duration_ms=None):
+        """Registra cada chamada de API na tabela maps.log_api."""
+        query = """
+            INSERT INTO maps.log_api (
+                endpoint, http_method, http_status, step_name,
+                cnpj, date_from, date_to, report_id,
+                records_returned, records_in_destination, destination_table,
+                success, error_message, duration_ms, called_at
+            ) VALUES (
+                :endpoint, :http_method, :http_status, :step_name,
+                :cnpj, :date_from, :date_to, :report_id,
+                :records_returned, :records_in_destination, :destination_table,
+                :success, :error_message, :duration_ms, :called_at
+            )
+        """
+        params = {
+            "endpoint": endpoint, "http_method": http_method, "http_status": http_status, "step_name": step_name,
+            "cnpj": cnpj, "date_from": date_from, "date_to": date_to, "report_id": report_id,
+            "records_returned": records_returned, "records_in_destination": records_in_destination, "destination_table": destination_table,
+            "success": success, "error_message": str(error_message)[:500] if error_message else None, "duration_ms": duration_ms,
+            "called_at": datetime.now()
+        }
+        try:
+            self.execute_query(query, params)
+        except Exception as e:
+            log.warning(f"Falha ao gravar log da API em maps.log_api: {e}")
+
+    def count_records(self, table_name, cnpj, date_ref, schema='maps'):
+        """Conta quantos registros existem para o cnpj e data na tabela."""
+        query = f"SELECT COUNT(*) FROM {schema}.{table_name} WHERE cnpj = :cnpj AND data_referencia = :date_ref"
+        try:
+            res = self.execute_query(query, {"cnpj": cnpj, "date_ref": date_ref}).fetchone()
+            return res[0] if res else 0
+        except Exception:
+            return 0

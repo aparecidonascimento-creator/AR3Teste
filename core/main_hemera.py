@@ -12,53 +12,6 @@ class HemeraExtractor:
     def __init__(self):
         self.db = Database()
 
-    def process_all_funds(self, data_posicao=None):
-        """Executa a extração para todos os fundos configurados."""
-        if not data_posicao:
-            data_posicao = datetime.now().strftime("%Y-%m-%d")
-
-        for fundo in Config.FUNDOS_ZHEUS:
-            cnpj = fundo.get("cnpj")
-            handshake = fundo.get("handshake")
-            secret = fundo.get("secret")
-
-            log.info(f"--- Iniciando processamento do Fundo: {cnpj} ---")
-            
-            client = ZheusClient(Config.ZHEUS_BASE_URL, handshake, secret)
-            dados = client.get_estoque(cnpj, data_posicao)
-
-            if not dados:
-                log.warning(f"Nenhum dado retornado para o fundo {cnpj} na data {data_posicao}")
-                continue
-
-            # Transformação em DataFrame
-            # Nota: Ajustar conforme a estrutura real do JSON retornado (ex: dados['value'] ou direto)
-            if isinstance(dados, dict) and "value" in dados:
-                records = dados["value"]
-            elif isinstance(dados, list):
-                records = dados
-            else:
-                log.error(f"Formato de dados desconhecido para o fundo {cnpj}")
-                continue
-
-            if not records:
-                log.info(f"Lista de registros vazia para o fundo {cnpj}")
-                continue
-
-            df = pd.DataFrame(records)
-            df['cnpj'] = cnpj
-            df['data_posicao'] = data_posicao
-            df['data_importacao'] = datetime.now()
-
-            # Normalizar colunas para minúsculo
-            df.columns = [c.lower() for c in df.columns]
-
-            # Persistência
-            success = self.db.save_dataframe(df, "estoque_hemera")
-            if success:
-                log.info(f"Sucesso: {len(df)} registros salvos para o fundo {cnpj}")
-            else:
-                log.error(f"Falha ao salvar dados do fundo {cnpj}")
 
     def run_report_pipeline(self, tipo_relatorio, table_name, data_ini, data_fim=None):
         """
@@ -162,7 +115,37 @@ class HemeraExtractor:
             df.columns = [c.lower() for c in df.columns]
 
             # 4. Persistência
-            success = self.db.save_dataframe(df, table_name)
+            t0_save = time.time()
+            err_save = None
+            try:
+                success = self.db.save_dataframe(df, table_name)
+            except Exception as e:
+                success = False
+                err_save = str(e)
+                log.error(f"Falha na persistência: {e}")
+            
+            duration_save = int((time.time() - t0_save) * 1000)
+            
+            # Busca a contagem consolidada no destino
+            dest_count = self.db.count_records(table_name, cnpj, data_ini) if success else 0
+            
+            self.db.log_api(
+                endpoint="DB_INSERT",
+                http_method="INSERT",
+                http_status=None,
+                step_name="persistencia_db",
+                cnpj=cnpj,
+                date_from=data_ini,
+                date_to=data_fim,
+                report_id=report_id,
+                records_returned=len(df),
+                records_in_destination=dest_count,
+                destination_table=f"maps.{table_name}",
+                success=success,
+                error_message=err_save,
+                duration_ms=duration_save
+            )
+
             if success:
                 log.info(f"Sucesso: {len(df)} registros salvos na tabela {table_name} para o fundo {cnpj}")
             else:
