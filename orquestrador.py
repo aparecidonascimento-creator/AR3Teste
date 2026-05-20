@@ -24,7 +24,7 @@ log = logging.getLogger(__name__)
 def run():
     parser = argparse.ArgumentParser(description="Orquestrador Hemera API")
     parser.add_argument("data", nargs="?", help="Data de referência (YYYY-MM-DD)")
-    parser.add_argument("--tipo", choices=["estoque", "posicao", "movimento", "cadastro"], default="posicao", help="Tipo de relatório a extrair")
+    parser.add_argument("--tipo", choices=["estoque", "posicao", "movimento", "cadastro", "inteligente"], default="posicao", help="Tipo de relatório a extrair")
     parser.add_argument("--data_fim", help="Data fim para relatórios de período (opcional)")
     
     args = parser.parse_args()
@@ -68,6 +68,27 @@ def run():
             extractor.process_movimento(data_ini=data_ini, data_fim=data_fim)
         elif args.tipo == "cadastro":
             extractor.process_cadastro(data_ref=data_ref)
+        elif args.tipo == "inteligente":
+            # Mesma lógica de datas do movimento
+            data_ini = data_ref
+            data_fim = args.data_fim
+            if not data_fim:
+                dt_obj = datetime.strptime(data_ref, "%Y-%m-%d")
+                data_ini = dt_obj.replace(day=1).strftime("%Y-%m-%d")
+                data_fim = data_ref
+                log.info(f"Pipeline Inteligente: usando range do mês {data_ini} até {data_fim}")
+            
+            resultados = extractor.process_pipeline_inteligente(data_ini=data_ini, data_fim=data_fim)
+            
+            log.info("="*60)
+            log.info("RESUMO DO PIPELINE INTELIGENTE")
+            log.info("="*60)
+            if not resultados:
+                log.info("Nenhum fundo teve mutações ou posições atualizadas.")
+            else:
+                for cnpj, datas in resultados.items():
+                    log.info(f"Fundo (CNPJ): {cnpj}")
+                    log.info(f"  -> Datas de Posição carregadas: {', '.join(datas)}")
         
         log.info(f"Processamento de {args.tipo} finalizado com sucesso.")
     except Exception as e:

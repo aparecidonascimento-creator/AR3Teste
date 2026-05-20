@@ -89,3 +89,46 @@ class Database:
             return res[0] if res else 0
         except Exception:
             return 0
+
+    def get_affected_dates_from_movimento(self, cnpj, data_ini, data_fim):
+        """
+        Consulta as duas últimas cargas para as datas baixadas (data_ini a data_fim) e 
+        retorna as datas (datalancamento) onde houve mutação nas métricas financeiras.
+        """
+        query = """
+        WITH RankedLoads AS (
+            SELECT 
+                datalancamento,
+                data_importacao,
+                COUNT(*) as qtd_registros,
+                SUM(COALESCE(CAST(valorpagamento AS NUMERIC), 0)) as valorpagamento,
+                SUM(COALESCE(CAST(valorpresente AS NUMERIC), 0)) as valorpresente,
+                SUM(COALESCE(CAST(pddnota AS NUMERIC), 0)) as pddnota,
+                SUM(COALESCE(CAST(pddvencido AS NUMERIC), 0)) as pddvencido,
+                DENSE_RANK() OVER (PARTITION BY datalancamento ORDER BY data_importacao DESC) as rnk
+            FROM maps.movimento_hemera
+            WHERE cnpj = :cnpj AND data_referencia BETWEEN :data_ini AND :data_fim
+            GROUP BY datalancamento, data_importacao
+        )
+        SELECT t1.datalancamento
+        FROM RankedLoads t1
+        LEFT JOIN RankedLoads t2 ON t1.datalancamento = t2.datalancamento AND t2.rnk = 2
+        WHERE t1.rnk = 1
+        AND (
+            t2.datalancamento IS NULL -- Carga inédita
+            OR t1.qtd_registros <> COALESCE(t2.qtd_registros, 0)
+            OR t1.valorpagamento <> COALESCE(t2.valorpagamento, 0)
+            OR t1.valorpresente <> COALESCE(t2.valorpresente, 0)
+            OR t1.pddnota <> COALESCE(t2.pddnota, 0)
+            OR t1.pddvencido <> COALESCE(t2.pddvencido, 0)
+        )
+        ORDER BY t1.datalancamento;
+        """
+        try:
+            res = self.execute_query(query, {"cnpj": cnpj, "data_ini": data_ini, "data_fim": data_fim})
+            # Retorna as datas afetadas como uma lista de strings
+            dates = [row[0] for row in res.fetchall() if row[0]]
+            return dates
+        except Exception as e:
+            log.error(f"Erro ao buscar datas afetadas em movimento: {e}")
+            return []

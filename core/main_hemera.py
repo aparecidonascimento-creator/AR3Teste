@@ -13,12 +13,16 @@ class HemeraExtractor:
         self.db = Database()
 
 
-    def run_report_pipeline(self, tipo_relatorio, table_name, data_ini, data_fim=None):
+    def run_report_pipeline(self, tipo_relatorio, table_name, data_ini, data_fim=None, specific_cnpj=None):
         """
         Executa o pipeline completo: Solicitação -> Polling -> Download -> Database
         """
         for fundo in Config.FUNDOS_ZHEUS:
             cnpj = fundo.get("cnpj")
+            
+            if specific_cnpj and cnpj != specific_cnpj:
+                continue
+
             handshake = fundo.get("handshake")
             secret = fundo.get("secret")
 
@@ -160,6 +164,44 @@ class HemeraExtractor:
     def process_cadastro(self, data_ref):
         # Cadastro costuma ser a data atual ou uma data de referência
         self.run_report_pipeline("3", "cadastro_hemera", data_ref)
+
+    def process_pipeline_inteligente(self, data_ini, data_fim=None):
+        log.info(f"Iniciando Pipeline Inteligente: Movimento -> Análise -> Posição ({data_ini} a {data_fim})")
+        resultados = {}
+        for fundo in Config.FUNDOS_ZHEUS:
+            cnpj = fundo.get("cnpj")
+            
+            log.info(f"--- Pipeline Inteligente Fundo: {cnpj} ---")
+            # 1. Executa baixa de Movimento
+            self.run_report_pipeline("2", "movimento_hemera", data_ini, data_fim, specific_cnpj=cnpj)
+            
+            # 2. Analisa as datas afetadas (datalancamento) no banco
+            datas_afetadas = self.db.get_affected_dates_from_movimento(cnpj, data_ini, data_fim)
+            
+            if not datas_afetadas:
+                log.info(f"Nenhuma mutação financeira detectada no Movimento para o fundo {cnpj}. Pulando Posição.")
+                continue
+                
+            log.info(f"Mutações detectadas para o fundo {cnpj} nas datas: {datas_afetadas}. Disparando Posição.")
+            
+            datas_carregadas = []
+            
+            # Deduplica garantindo formato YYYY-MM-DD
+            datas_unicas = sorted(list(set([
+                d.strftime("%Y-%m-%d") if hasattr(d, "strftime") else str(d)[:10] 
+                for d in datas_afetadas
+            ])))
+            
+            # 3. Dispara a Posição para cada data afetada (única)
+            for data_str in datas_unicas:
+                log.info(f"Disparando Posição para a data mutada: {data_str}")
+                self.run_report_pipeline("1", "posicao_hemera", data_str, specific_cnpj=cnpj)
+                datas_carregadas.append(data_str)
+            
+            if datas_carregadas:
+                resultados[cnpj] = datas_carregadas
+
+        return resultados
 
 def main():
     # Configuração de log básica para execução direta
