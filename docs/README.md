@@ -176,6 +176,15 @@ HEMERA_REPORTS_BASE_URL=https://api.hmra.com.br/v1/hub-informacao
 FUNDOS_ZHEUS='[{"cnpj": "20.057.764/0001-20", "handshake": "meu_handshake_1", "secret": "meu_secret_1"}]'
 ```
 
+### 🛡️ 6.1. Requisitos de Rede (Firewall)
+Para que o extrator consiga enviar requisições de autenticação e baixar relatórios com sucesso, o IP de saída do nosso servidor ou máquina de execução deve estar liberado nos firewalls da Hemera:
+* **IP Homologado (Link AR3 Capital):** `177.92.86.86`
+
+### 🔑 6.2. Configuração de Handshakes (Credenciais)
+As credenciais de acesso são fornecidas individualmente pela Hemera para cada fundo (CNPJ) ativo.
+Caso a Hemera faça uma renovação de chaves (regeneração de handshake e secret), os novos dados deverão ser inseridos no parâmetro `FUNDOS_ZHEUS` do arquivo `.env` e atualizados no arquivo auxiliar `chaves.txt` para fins de backup e rastreabilidade histórica.
+
+
 ---
 
 ## 7. Lições Aprendidas — Histórias de Guerra
@@ -253,7 +262,23 @@ Atualiza a base cadastral de cedentes, sacados e ativos financeiros ativos.
 *   **Execução automática (Último dia útil anterior):**
     ```powershell
     python orquestrador.py --tipo cadastro
-```
+    ```
+
+---
+
+#### 🧠 4. Carga Inteligente (Pipeline Reativo de Movimento -> Posição)
+O pipeline inteligente otimiza a esteira de dados. Ele executa a baixa do Movimento de um período, analisa no banco quais datas (`datalancamento`) sofreram mutações reais e, de forma 100% autônoma e reativa, dispara as cargas de **Posição** apenas para as datas impactadas.
+
+*   **Carga Inteligente Automática (Range do Mês Atual - Recomendado para rotina diária):**
+    ```powershell
+    python orquestrador.py --tipo inteligente
+    ```
+    *(Detecta de forma autônoma mutações desde o 1º dia do mês corrente até o último dia útil anterior, reprocessando as posições reativamente).*
+
+*   **Período Customizado (Data Início até Data Fim):**
+    ```powershell
+    python orquestrador.py 2026-05-01 --tipo inteligente --data_fim 2026-05-15
+    ```
 
 ---
 
