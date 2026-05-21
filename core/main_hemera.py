@@ -181,16 +181,16 @@ class HemeraExtractor:
             if not datas_afetadas:
                 log.info(f"Nenhuma mutação financeira detectada no Movimento para o fundo {cnpj}. Pulando Posição.")
                 continue
-                
-            log.info(f"Mutações detectadas para o fundo {cnpj} nas datas: {datas_afetadas}. Disparando Posição.")
-            
-            datas_carregadas = []
             
             # Deduplica garantindo formato YYYY-MM-DD
             datas_unicas = sorted(list(set([
                 d.strftime("%Y-%m-%d") if hasattr(d, "strftime") else str(d)[:10] 
                 for d in datas_afetadas
             ])))
+                
+            log.info(f"Mutações detectadas para o fundo {cnpj} nas datas: {datas_unicas}. Disparando Posição.")
+            
+            datas_carregadas = []
             
             # 3. Dispara a Posição para cada data afetada (única)
             for data_str in datas_unicas:
